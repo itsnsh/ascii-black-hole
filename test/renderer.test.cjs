@@ -25,5 +25,13 @@ test('animation is deterministic and uses printable ASCII', () => {
   assert.ok(!first.equals(field.codes));
   field.frame(0);
   assert.ok(first.equals(field.codes));
-  assert.ok(field.codes.every(c => c >= 32 && c <= 126));
+  for (const [w, h] of [[1, 1], [3, 8], [80, 24], [119, 180], [240, 90]]) {
+    const grid = makeField(w, h, 0.5, baseView(w * 0.5 / h));
+    for (const t of [0, 3.14, 90000]) {
+      grid.frame(t);
+      assert.equal(grid.codes.length, w * h);
+      assert.ok(grid.codes.every(c => c >= 32 && c <= 126));
+      assert.ok(grid.ink.every(k => k < 28));
+    }
+  }
 });

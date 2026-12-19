@@ -110,13 +110,15 @@ const marks = [' ','.','.',"'",':','-','~',';','=','+','*','x','o','X','O','%','
 const stars = ['.', '.', '+', '*'];
 const baseView = aspect => ({tilt: 0.144, bank: 0.123 + 0.22 * smooth((1.2 - aspect) / 0.79)});
 
-// Cache the disk intersections so that only the gas moves each frame.
+// Each cell sees a few neighbouring rays. Cache all disk intersections while
+// the view is stationary. Changing the view retraces the geometry, not the gas.
 function makeField(cols, rows, cellAspect, view) {
   const n = rows * cols;
   const size = Math.min(rows * 0.188, cols * cellAspect * (0.127 + 0.080 * smooth((1.36 - cols * cellAspect / rows) / 0.86)));
   const sin = Math.sin(view.bank), cos = Math.cos(view.bank);
   const st = Math.sin(view.tilt), ct = Math.cos(view.tilt);
   const base = new Float32Array(n), light = new Float32Array(n);
+  const mist = new Float32Array(n), tmp = new Float32Array(n);
   const codes = new Uint8Array(n), ink = new Uint8Array(n);
   const screen = new Float32Array(n), star = new Float32Array(n);
   const buffer = [];
@@ -146,6 +148,7 @@ function makeField(cols, rows, cellAspect, view) {
       if (b < 1 || weight < 0.02) break;
     }
   }
+  const samples = [[-0.25,-0.25],[0.25,-0.25],[-0.25,0.25],[0.25,0.25]];
   for (let i = 0; i < n; i++) {
     const xx = (i % cols + 0.5 - cols / 2) * cellAspect / size;
     const yy = (Math.floor(i / cols) + 0.5 - rows / 2) / size;
@@ -159,18 +162,49 @@ function makeField(cols, rows, cellAspect, view) {
     const ring = (3.45 - x / Math.max(b, 0.001)) * Math.exp(-Math.pow(edge / width, 2));
     base[i] = 0.63 * ring + 0.061 * Math.exp(-Math.abs(edge) * 14);
     if (ring > 0.001) buffer.push(i, 0.08, Math.atan2(y, x) / TAU, 0.31 * ring);
-    if (b < 7.8 && (b > 0.90 || y > 0.0)) intersect(i, x, y, 1);
+    if (b < 7.8 && (b > 0.90 || y > 0.0)) {
+      // Supersample the compressed front stream, inner folds and small grids.
+      if (size < 11 || b < 1.66 || Math.abs(y) < 0.37) {
+        for (const [dx,dy] of samples) {
+          intersect(i, x + (dx*cellAspect*cos + dy*sin)/size,
+                       y + (dy*cos - dx*cellAspect*sin)/size, 0.25);
+        }
+      } else {
+        intersect(i, x, y, 1);
+      }
+    }
   }
   const hits = Float32Array.from(buffer);
 
+  // Light scattered into neighbouring *characters*. Nothing gets drawn
+  // between cells: even the faintest glow is punctuation.
+  function soften(src, dst, width, height, radius) {
+    for (let y = 0; y < height; y++) {
+      const start = y * width;
+      let sum = 0;
+      for (let x = -radius; x < width; x++) {
+        if (x + radius < width) sum += src[start + x + radius];
+        if (x > radius) sum -= src[start + x - radius - 1];
+        // Rolling subtraction can leave tiny negative roundoff in the dark.
+        if (x >= 0) dst[x * height + y] = Math.max(0, sum) / (2 * radius + 1);
+      }
+    }
+  }
+  const blurX = Math.max(1, Math.round(size * 0.105 / cellAspect));
+  const blurY = Math.max(1, Math.round(size * 0.105));
   function frame(t) {
     for (const layer of [swell, streams, wisps, grain]) layer.move(t);
     light.set(base);
     for (let p = 0; p < hits.length; p += 4) {
       light[hits[p]] += hits[p + 3] * plasma(hits[p + 1], hits[p + 2]);
     }
+    soften(light, tmp, cols, rows, blurX);
+    soften(tmp, mist, rows, cols, blurY);
+    soften(mist, tmp, cols, rows, blurX);
+    soften(tmp, mist, rows, cols, blurY);
     for (let i = 0; i < n; i++) {
-      const power = light[i];
+      // Let the disk cross the shadow, but don't bleed its halo into the void.
+      const power = light[i] + 0.052 * mist[i] * smooth(light[i] / 0.00015);
       let k = Math.floor(24 * Math.sqrt(power / (1.1 + power)) + screen[i] * 1.7 - 1.18);
       if (k < 3 && star[i] > 0.982) {
         const s = (star[i] - 0.982) / 0.018;
@@ -194,7 +228,7 @@ function makeField(cols, rows, cellAspect, view) {
 const canvas = document.querySelector('canvas');
 const ctx = canvas.getContext('2d');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
-let field, cols, rows, dx, dy, baseline, inset;
+let field, cols, rows, dx, dy, baseline, inset, previous;
 let hold = motion.matches;
 let elapsed = 0, last = null, pending = 0;
 
@@ -209,6 +243,8 @@ function fit() {
   ctx.font = `bold ${px}px "DejaVu Sans Mono", Menlo, Consolas, monospace`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+  // Fit actual ink bounds, including the descender of @. This lets us erase
+  // one cell without damaging either neighbour, even on a different OS.
   const metrics = [...marks, ...stars].map(char => ctx.measureText(char));
   const bound = side => Math.ceil(Math.max(0, ...metrics.map(m => m['actualBoundingBox' + side] || 0)));
   inset = bound('Left');
@@ -218,18 +254,22 @@ function fit() {
   cols = Math.ceil(canvas.width / dx);
   rows = Math.ceil(canvas.height / dy);
   baseline = Math.round((dy + ascent - descent) / 2);
+  previous = new Uint8Array(cols * rows);
   field = makeField(cols, rows, dx / dy, baseView(w / h));
   request();
 }
 function paint() {
   field.frame(elapsed);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
   const left = Math.round((canvas.width - cols * dx) / 2);
   const top = Math.round((canvas.height - rows * dy) / 2);
+  // Only repaint characters that have changed since the previous frame.
   let prev = -1;
   for (let i = 0; i < field.codes.length; i++) {
     const level = field.ink[i];
+    if (level === previous[i]) continue;
     const x = left + (i % cols) * dx, y = top + Math.floor(i / cols) * dy;
+    if (previous[i]) ctx.clearRect(x, y, dx, dy);
+    previous[i] = level;
     if (!level) continue;
     if (level !== prev) { ctx.fillStyle = colors[level]; prev = level; }
     ctx.fillText(String.fromCharCode(field.codes[i]), x + inset, y + baseline);
