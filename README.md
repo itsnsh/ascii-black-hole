@@ -1,11 +1,15 @@
 # ASCII Black Hole
 
-A disk of luminous ASCII characters curves above and below a black hole, set against a field of stars.
+Watch the inner streams of gas overtake the outer bands. The stars, gas and narrow ring are all printable ASCII.
 
-Open [docs/index.html](docs/index.html) in a browser. The page works offline, with no build step, external fonts, libraries or media files.
+Open [docs/index.html](docs/index.html) in a browser. The page works offline, with no build step, external fonts, libraries or media files. If your device requests reduced motion, press Space or tap to start.
+
+## Controls
+
+- **Space**, a click or a tap pauses and resumes the animation.
 
 ## How it works
 
-The renderer traces curved light paths and checks where each one crosses the disk, including the return path beneath it. Brightness selects a character and a color.
+The renderer traces curved light paths once and caches where each cell sees the disk. The gas moves independently: inner bands orbit faster than outer ones. Brightness selects a character and a color.
 
-The entire scene lives in `docs/index.html`. Edit that file directly. To run the optional tests, use `node --test` with Node.js 20 or later.
+The entire animation lives in `docs/index.html`. Edit that file directly. To run the optional tests, use `node --test` with Node.js 20 or later.

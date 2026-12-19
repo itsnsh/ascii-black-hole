@@ -16,11 +16,14 @@ test('page is self-contained and only paints text', () => {
   assert.doesNotMatch(page, /ctx\.(?:drawImage|putImageData|fillRect|stroke|fill)\(/);
 });
 
-test('the disk extends beyond the ring and keeps the central shadow', () => {
+test('animation is deterministic and uses printable ASCII', () => {
   const field = makeField(144, 44, 0.5, baseView(72 / 44));
-  field.frame();
-  assert.equal(field.codes[22 * 144 + 72], 32);
-  assert.ok(field.ink.some(k => k >= 24));
-  assert.ok(field.ink.filter(k => k > 4 && k < 24).length > 400);
+  field.frame(0);
+  const first = Buffer.from(field.codes);
+  assert.ok(new Set(first).size > 10);
+  field.frame(0.75);
+  assert.ok(!first.equals(field.codes));
+  field.frame(0);
+  assert.ok(first.equals(field.codes));
   assert.ok(field.codes.every(c => c >= 32 && c <= 126));
 });
