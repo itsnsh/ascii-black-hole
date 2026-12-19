@@ -9,6 +9,14 @@ Open [docs/index.html](docs/index.html) in a browser. The page works offline, wi
 - **Drag** or use the **arrow keys** to tilt and rotate the disk.
 - **Space**, a click or a tap pauses and resumes the animation.
 - **C** switches between amber and monochrome. **R** resets the view.
+- **S** hides or shows the statistics in the upper-left corner.
+
+## Reading the counters
+
+- **FPS** measures animation frames per second over half-second intervals. Paused and hidden time is excluded.
+- **CHARS** counts nonblank cells in the scene, including the stars.
+- **DRAWN** counts characters actually painted on the sampled animation frame, not unchanged cells or erasures. It reads zero while paused.
+- **GRID** is the number of columns and rows, not the pixel resolution.
 
 ## How it works
 

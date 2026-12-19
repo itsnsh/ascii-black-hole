@@ -8,7 +8,20 @@ const root = join(__dirname, '..');
 const page = readFileSync(join(root, 'docs/index.html'), 'utf8');
 const renderer = page.match(/<script id="renderer">([\s\S]*?)<\/script>/)?.[1];
 assert.ok(renderer, 'The standalone page should contain the renderer');
-const { makeField, baseView } = runInNewContext(`${renderer}\n({makeField, baseView})`, { Math });
+const api = runInNewContext(`${renderer}\n({makeField, baseView, createFpsMeter})`, { Math });
+const { makeField, baseView, createFpsMeter } = api;
+
+test('FPS counts complete intervals, including slow frames, but not pauses', () => {
+  const sample = createFpsMeter();
+  assert.equal(sample(0), null);
+  for (let t = 50; t < 500; t += 50) assert.equal(sample(t), null);
+  assert.equal(sample(500), 20);
+  for (const t of [510, 540, 650, 750]) assert.equal(sample(t), null);
+  assert.equal(sample(1000), 10);
+  assert.equal(sample(1100), null);
+  assert.equal(sample(90000, true), null);
+  assert.equal(sample(90500), 2);
+});
 
 test('page is self-contained and only paints text', () => {
   assert.doesNotMatch(page, /<(?:img|video|audio|source|iframe|svg|link)\b|\bsrc=|\bfetch\(/i);
